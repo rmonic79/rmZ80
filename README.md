@@ -1,6 +1,6 @@
 # rmZ80 — a Zilog Z80 in SystemVerilog
 
-![version](https://img.shields.io/badge/version-1.0-blue) [![license](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
+![version](https://img.shields.io/badge/version-1.1-blue) [![license](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
 
 A from-scratch FPGA implementation of the Zilog Z80, written from the
 manufacturer's documentation and from published measurements of the chip, and
@@ -38,6 +38,16 @@ opcode position, the three interrupt modes and `NMI` (mode 2 with the full 8-bit
 vector, mode 0 with multi-byte instructions from the device), `HALT`, `WAIT`, bus
 request and acknowledge, refresh, and a savestate of the complete state that can be
 read at any time and loaded in one clock.
+
+**Release 1.1** corrects the interrupt response in mode 0. In the acknowledge cycle the
+opcode register still holds the interrupted instruction until the byte of the device is
+sampled, and in 1.0 the M1 actions of that instruction ran a second time (an `INC A`
+followed by the interrupt added 2; after `BIT b,(IX+d)` the CPU went into `HALT`). The M1
+actions of the instruction supplied by the device now fall two T-states later, after
+the two wait states, so any instruction can come from the device. An acknowledge of 8
+T-states (an instruction with an M1 of 6 T from the device) no longer drives `M1` and
+`IORQ` low again in its last T-state. No state added, savestate format unchanged.
+Details in `STATUS.md`.
 
 ## Design goals
 
@@ -185,9 +195,10 @@ The benches in `sim/`, re-run on this tree before publishing, and the hardware:
    `docs/02-bus-cycles.md`, for every cycle type with 0 to 8 wait states, with `WAIT`
    and the interrupt inputs changing around their sampling edges; the register file,
    every bit of its savestate included.
-2. **Execution bench** — 19 hand-written programs covering every instruction
+2. **Execution bench** — 25 hand-written programs covering every instruction
    family, the three interrupt modes, `NMI` (nested), `HALT`, `EI`, mode 0 with an
-   `RST` and with a `CALL` from the device, mode 2 with an odd vector; T-states
+   `RST`, a `CALL` and one-byte instructions from the device and after instructions
+   whose opcode would act if left in `IR`, mode 2 with an odd vector; T-states
    counted against the opcode table, final state and memory computed by hand. Each
    program runs with `cen` every 2 and every 12 clocks, with random `WAIT` and with a
    save and restore of the whole state at **every tick**, which must resume
@@ -242,7 +253,7 @@ make z80test
 ```
 
 runs the six z80test programs from `sim/z80test/` in parallel — 0.56 to 1.14
-billion T-states each, 30 to 57 minutes on the machine used here — and prints one
+billion T-states each, 30 to 85 minutes on the machine used here — and prints one
 line per program, the elapsed time, then `RESULT: ALL PASS`.
 
 Both are expected to be green on a fresh clone; they are re-run here before

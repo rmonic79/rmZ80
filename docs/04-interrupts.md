@@ -126,6 +126,14 @@ so **+2 T-states**.
   executed") — with `PC` advancing, the `CALL` would push `PC + 2` and the return
   would skip two bytes of the interrupted program.
 - **Mode 0 is the mode after reset** ([UM] p.19).
+- **The acknowledge is the M1 of the supplied instruction, two T-states longer.** Its
+  byte is sampled on the edge that opens T5 of the acknowledge, after the two wait
+  states; until then `IR` still holds the opcode of the interrupted instruction. In
+  rmZ80 the M1 actions of the supplied instruction fall two T-states later than in a
+  normal M1 (acknowledge T5, T6, T7 in place of T3, T4, T5), and in T3 and T4 of the
+  acknowledge no action is active, so the opcode still in `IR` has no effect
+  (`06-sequencer.md` §2.1 rule 15). An instruction with an M1 of 6 T (`INC ss`,
+  `DEC ss`, `LD SP,HL`) gives an acknowledge of 8 T.
 
 ### Mode 1 — fixed restart
 
@@ -254,5 +262,7 @@ savestate holds (`IR` and the position within the instruction).
 | Mode 2 with an odd vector, 19 T-states | `exec` bench, program H (vector 41h: the right address at xx41h, a wrong one at xx40h) |
 | Mode 0 with `RST` from the bus, 13 T-states | `exec` bench, program I |
 | Mode 0 with `CALL nn` from the device: `PC` held, interrupted `PC` pushed, 19 T-states | `exec` bench, program S |
+| Mode 0: the opcode of the interrupted instruction, still in `IR` during the acknowledge, has no effect | `exec` bench, programs U (after `INC A`), V (after `INC HL`), W (after `NEG`: `IR` = 44h, `LD B,H` in the base space), X (after `BIT 6,(IX+d)`: `IR` = 76h, `HALT`); all four fail on an RTL without the shift |
+| Mode 0 with a one-byte instruction from the device: its M1 actions two T-states later, length + 2 | `exec` bench, programs Y (`INC HL`: an acknowledge of 8 T) and Z (`INC A`) |
 | `LD A,I` with an interrupt at its end: `P/V` = 0 | `exec` bench, program T |
 | Interrupt durations | the `exec` bench counts the T-states of every program against the expected totals |

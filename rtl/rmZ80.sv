@@ -492,8 +492,9 @@ module rmZ80 #(
       data_out_q <= seq_dout;
       mreq_q <= seq_mreq_n; iorq_q <= seq_iorq_n; rd_q <= seq_rd_n; wr_q <= seq_wr_n; rfsh_q <= seq_rfsh_n;
       // M1 low in T1-T2 of the fetch and, in the IACK ("special M1", docs/02 §7), until the end of the
-      // two automatic waits (T1-T4): the device sees M1 with IORQ
-      m1_q   <= ~(((mt_now == 3'd1) && (t_idx <= 3'd2)) || ((mt_now == 3'd6) && (t_idx <= 3'd4))) | st[0];   // Tx: M1 high ([PS] fig. 10)
+      // two automatic waits (T1-T4): the device sees M1 with IORQ. t_idx = 0 is the eighth T of an 8-T IACK
+      // (IM0 on an instruction with an M1 of 6 T): M1 high there
+      m1_q   <= ~(((mt_now == 3'd1) && (t_idx <= 3'd2)) || ((mt_now == 3'd6) && (t_idx <= 3'd4) && (t_idx != 3'd0))) | st[0];   // Tx: M1 high ([PS] fig. 10)
       // BUSACK ([PS] fig. 10): low in the Tx states; rises on the falling edge of the Tx in which the release was sampled
       busack_q <= ~(st[0] & ~(st[15] & st[16]));
       halt_q <= ~st[2];                                       // HALT ([02] §7: active for the whole HALT)

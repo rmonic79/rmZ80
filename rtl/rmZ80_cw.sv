@@ -119,7 +119,6 @@ module rmZ80_cw
   wire [7:1] moh = EXT_PD ? moh_i : mdec;
   wire [7:1] toh = EXT_PD ? toh_i : tdec;
   wire m1 = moh[1], m2 = moh[2], m3 = moh[3], m4 = moh[4], m5 = moh[5], m6 = moh[6], m7 = moh[7];
-  wire t1 = toh[1], t2 = toh[2], t3 = toh[3], t4 = toh[4], t5 = toh[5], t6 = toh[6], t7 = toh[7];
   wire [1:0] dd  = ir[5:4];
   wire [2:0] ooo = ir[5:3];
   wire [4:0] r_dst = {2'b0, ir[5:3]};
@@ -145,6 +144,15 @@ module rmZ80_cw
        six  = EXT_PD ? six_i : ((space == 3'd3) || (space == 3'd4)),
        sxcb = (space == 3'd5) || (space == 3'd6),
        sint = (space == 3'd7);   // response to an interrupt: synthetic IR 66h (NMI), 38h (IM1), 7Eh (IM2)
+  // IM0 acknowledge (docs/04 §5): the M1 of the instruction supplied by the device is an IACK with two
+  // automatic waits after T2, and IR is loaded only on the edge that opens the IACK T5. The rows of that M1
+  // see the T-states shifted by 2 (IACK T5 = T3, T6 = T4, T7 = T5; the T8 of the IACK of a 6-T M1 is 0 in
+  // the counter, and no row uses a sixth T of M1): in T3 and T4 of the IACK no row is active, so the opcode
+  // of the interrupted instruction, still in IR, has no effect. Only M1 rows of the BASE space apply here.
+  wire iack0 = int_lat && base && m1;
+  wire t1 = toh[1], t2 = toh[2],
+       t3 = iack0 ? toh[5] : toh[3], t4 = iack0 ? toh[6] : toh[4], t5 = iack0 ? toh[7] : toh[5],
+       t6 = !iack0 && toh[6], t7 = !iack0 && toh[7];
   wire [PD_N-1:0] pdi = EXT_PD ? pd : rmz80_pdec(ir);   // opcode patterns (package)
   wire _unused_pd = ^{pd, pdi[3:2], six_i, sh2_i, sh1_i, moh_i, toh_i, mdec, tdec};                               // with EXT_PD = 0 (decode bench) pd is not used
   wire i_nmi = sint && pdi[72], i_im2 = sint && pdi[73];

@@ -122,7 +122,8 @@ struct Exp { int A, F, B, C, D, E, H, L, SP, PC, I, R; int IM = -1, IFF1 = -1, I
 struct MemW { uint16_t a; uint8_t v; };
 // interrupt events in the trace: idx = index of the fetch (0-based) the event refers to;
 // kind: 1 NMI (11 T, fetch idx is the ignored M1), 2 IM1 (13 T), 3 IM2 (19 T),
-// 4 IM0 with RST (13 T) — for 2..4 fetch idx is the first one of the handler; 5 NOP forced in HALT (4 T)
+// 4 IM0 with RST (13 T) — for 2..4 fetch idx is the first one of the handler; 5 NOP forced in HALT (4 T);
+// 6 IM0 with CALL nn (19 T); 7 IM0 with a one-byte instruction from the bus (its T + 2), fetch idx = the next fetch
 struct Ev { int idx, kind; };
 struct Prog {
   const char*    name;
@@ -749,6 +750,100 @@ static const Prog PROG_T = { "T (LD A,I with an interrupt: P/V = 0)", 0x0000, pr
   traceT, 10, { 0x5C, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9000, 0x0008, 0x5C, 0x8B, 1, 0, 0 },
   writesT, 4, 0, 0, -1, 0, -1, 0, -1, 4, 0x00, evT, 1, -1 };
 
+// =============================================================================
+// PROGRAMS U-Z — IM0 acknowledge (docs/04 §5). The IACK is an M1 with two automatic waits after T2 and
+// IR is loaded only on the edge that opens its T5: until then IR still holds the opcode of the
+// interrupted instruction, which must have NO effect, and the M1 actions of the instruction supplied by
+// the device fall 2 T later than in a normal M1. IFF preset 0,0; IM 0 (reset). U-X: the device puts
+// RST 10h (D7); handler at 0010h = RETI. Y, Z: the device puts a one-byte instruction, executed with
+// the PC held, then the program goes on (interrupts stay disabled).
+//
+// PROGRAM U — interrupt after INC A (an M1 action at T4).
+// 0000  31 00 90  LD SP,9000h | 0003  3E 01  LD A,01h | 0005  FB  EI | 0006  3C  INC A | 0007  18 FE  JR $ (END)
+// INT low from the 3rd fetch (EI): accepted at the end of INC A; IACK 7 T, push 0007, PC <- 0010 (13 T); RETI.
+// Trace (6): 0000 0003 0005 0006 0010 0011. T: 10+7+4+4+13+14 = 52. FINAL: A=02 F=00 (INC A once: 01 -> 02)
+// SP=9000 PC=0007 IM=0 IFF 0,0; R = 80h + 6 M1 + 1 IACK = 87h; writes: push 0007 at 8FFE.
+// =============================================================================
+static const uint8_t progU[] = { 0x31,0x00,0x90, 0x3E,0x01, 0xFB, 0x3C, 0x18,0xFE };
+static const uint8_t progIM0_RETI[2] = { 0xED, 0x4D };
+static const uint16_t traceU[6] = { 0x0000, 0x0003, 0x0005, 0x0006, 0x0010, 0x0011 };
+static const Ev evU[1] = { {4, 4} };
+static const MemW writesU[2] = { {0x8FFE, 0x07}, {0x8FFF, 0x00} };
+static const Prog PROG_U = { "U (IM0 after INC A)", 0x0000, progU, (int)sizeof progU, 0x0007,
+  traceU, 6, { 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9000, 0x0007, 0x5C, 0x87, 0, 0, 0 },
+  writesU, 2, 0, 0, -1, 0, -1, 0, -1, 3, 0xD7, evU, 1, 0 };
+
+// =============================================================================
+// PROGRAM V — interrupt after INC HL (an M1 action at T5 of a 6-T M1).
+// 0000  31 00 90  LD SP,9000h | 0003  21 00 10  LD HL,1000h | 0006  FB  EI | 0007  23  INC HL | 0008  18 FE  JR $ (END)
+// Trace (6): 0000 0003 0006 0007 0010 0011. T: 10+10+4+6+13+14 = 57. FINAL: HL=1001 (INC HL once) A=00 F=00
+// SP=9000 PC=0008 IM=0 IFF 0,0; R = 80h + 6 + 1 = 87h; writes: push 0008 at 8FFE.
+// =============================================================================
+static const uint8_t progV[] = { 0x31,0x00,0x90, 0x21,0x00,0x10, 0xFB, 0x23, 0x18,0xFE };
+static const uint16_t traceV[6] = { 0x0000, 0x0003, 0x0006, 0x0007, 0x0010, 0x0011 };
+static const Ev evV[1] = { {4, 4} };
+static const MemW writesV[2] = { {0x8FFE, 0x08}, {0x8FFF, 0x00} };
+static const Prog PROG_V = { "V (IM0 after INC HL)", 0x0000, progV, (int)sizeof progV, 0x0008,
+  traceV, 6, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x9000, 0x0008, 0x5C, 0x87, 0, 0, 0 },
+  writesV, 2, 0, 0, -1, 0, -1, 0, -1, 3, 0xD7, evV, 1, 0 };
+
+// =============================================================================
+// PROGRAM W — interrupt after NEG: IR is left at 44h, which in the BASE space would be LD B,H.
+// 0000  31 00 90  LD SP,9000h | 0003  26 77  LD H,77h | 0005  FB  EI | 0006  ED 44  NEG | 0008  18 FE  JR $ (END)
+// NEG with A=00: A=00; S0 Z1 H0 P/V0 (A was not 80h) N1 C0 (A was 00h), YF/XF of 00 -> F=42.
+// Trace (7): 0000 0003 0005 0006 0007 0010 0011. T: 10+7+4+8+13+14 = 56. FINAL: A=00 F=42 B=00 (untouched)
+// H=77 SP=9000 PC=0008 IM=0 IFF 0,0; R = 80h + 7 + 1 = 88h; writes: push 0008 at 8FFE.
+// =============================================================================
+static const uint8_t progW[] = { 0x31,0x00,0x90, 0x26,0x77, 0xFB, 0xED,0x44, 0x18,0xFE };
+static const uint16_t traceW[7] = { 0x0000, 0x0003, 0x0005, 0x0006, 0x0007, 0x0010, 0x0011 };
+static const Ev evW[1] = { {5, 4} };
+static const MemW writesW[2] = { {0x8FFE, 0x08}, {0x8FFF, 0x00} };
+static const Prog PROG_W = { "W (IM0 after NEG)", 0x0000, progW, (int)sizeof progW, 0x0008,
+  traceW, 7, { 0x00, 0x42, 0x00, 0x00, 0x00, 0x00, 0x77, 0x00, 0x9000, 0x0008, 0x5C, 0x88, 0, 0, 0 },
+  writesW, 2, 0, 0, -1, 0, -1, 0, -1, 3, 0xD7, evW, 1, 0 };
+
+// =============================================================================
+// PROGRAM X — interrupt after BIT 6,(IX+9): IR is left at 76h, which in the BASE space would be HALT.
+// 0000  31 00 90  LD SP,9000h | 0003  DD 21 00 40  LD IX,4000h | 0007  FB  EI | 0008  DD CB 09 76  BIT 6,(IX+9)
+// 000C  18 FE  JR $ (END). (4009h) = 00: Z1 H1 N0 C0, S0, P/V = Z = 1, YF/XF from the high byte of IX+d (40h)
+// -> F=54. Trace (8): 0000 0003 0004 0007 0008 0009 0010 0011. T: 10+14+4+20+13+14 = 75. FINAL: F=54 IX=4000
+// SP=9000 PC=000C IM=0 IFF 0,0; R = 80h + 8 + 1 = 89h; no HALT; writes: push 000C at 8FFE.
+// =============================================================================
+static const uint8_t progX[] = { 0x31,0x00,0x90, 0xDD,0x21,0x00,0x40, 0xFB, 0xDD,0xCB,0x09,0x76, 0x18,0xFE };
+static const uint16_t traceX[8] = { 0x0000, 0x0003, 0x0004, 0x0007, 0x0008, 0x0009, 0x0010, 0x0011 };
+static const Ev evX[1] = { {6, 4} };
+static const MemW writesX[2] = { {0x8FFE, 0x0C}, {0x8FFF, 0x00} };
+static const Prog PROG_X = { "X (IM0 after BIT 6,(IX+d))", 0x0000, progX, (int)sizeof progX, 0x000C,
+  traceX, 8, { 0x00, 0x54, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9000, 0x000C, 0x5C, 0x89, 0, 0, 0, 0x4000, -1 },
+  writesX, 2, 0, 0, -1, 0, -1, 0, -1, 4, 0xD7, evX, 1, 0 };
+
+// =============================================================================
+// PROGRAM Y — the device supplies INC HL (23h): an M1 of 6 T, so an IACK of 6 + 2 = 8 T, with the action of
+// T5 in the IACK T7. 0000  31 00 90  LD SP,9000h | 0003  21 00 10  LD HL,1000h | 0006  FB  EI | 0007  00  NOP
+// 0008  00  NOP | 0009  18 FE  JR $ (END). INT low from the 3rd fetch (EI): accepted at the end of the NOP at
+// 0007; IACK of INC HL with the PC held, then the NOP at 0008. Trace (5): 0000 0003 0006 0007 0008.
+// T: 10+10+4+4+8+4 = 40. FINAL: HL=1001 SP=9000 PC=0009 IM=0 IFF 0,0; R = 80h + 5 + 1 = 86h; no writes.
+// =============================================================================
+static const uint8_t progY[] = { 0x31,0x00,0x90, 0x21,0x00,0x10, 0xFB, 0x00, 0x00, 0x18,0xFE };
+static const uint16_t traceY[5] = { 0x0000, 0x0003, 0x0006, 0x0007, 0x0008 };
+static const Ev evY[1] = { {4, 7} };
+static const Prog PROG_Y = { "Y (IM0: INC HL from the bus, 8-T IACK)", 0x0000, progY, (int)sizeof progY, 0x0009,
+  traceY, 5, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x9000, 0x0009, 0x5C, 0x86, 0, 0, 0 },
+  nullptr, 0, 0, 0, -1, 0, -1, 0, -1, 3, 0x23, evY, 1, 0 };
+
+// =============================================================================
+// PROGRAM Z — the device supplies INC A (3Ch): an IACK of 4 + 2 = 6 T, with the actions of T4 in the IACK T6.
+// 0000  31 00 90  LD SP,9000h | 0003  3E 01  LD A,01h | 0005  FB  EI | 0006  00  NOP | 0007  00  NOP
+// 0008  18 FE  JR $ (END). Trace (5): 0000 0003 0005 0006 0007. T: 10+7+4+4+6+4 = 35.
+// FINAL: A=02 F=00 SP=9000 PC=0008 IM=0 IFF 0,0; R = 80h + 5 + 1 = 86h; no writes.
+// =============================================================================
+static const uint8_t progZ[] = { 0x31,0x00,0x90, 0x3E,0x01, 0xFB, 0x00, 0x00, 0x18,0xFE };
+static const uint16_t traceZ[5] = { 0x0000, 0x0003, 0x0005, 0x0006, 0x0007 };
+static const Ev evZ[1] = { {4, 7} };
+static const Prog PROG_Z = { "Z (IM0: INC A from the bus)", 0x0000, progZ, (int)sizeof progZ, 0x0008,
+  traceZ, 5, { 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9000, 0x0008, 0x5C, 0x86, 0, 0, 0 },
+  nullptr, 0, 0, 0, -1, 0, -1, 0, -1, 3, 0x3C, evZ, 1, 0 };
+
 static void load_prog(const Prog& p) {
   std::memset(mem, 0, sizeof mem);
   std::memcpy(mem + p.org, p.bytes, (size_t)p.len);
@@ -762,6 +857,7 @@ static void load_prog(const Prog& p) {
   if (&p == &PROG_Q) std::memcpy(mem + 0x0066, progQ_0066, 4);
   if (&p == &PROG_S) std::memcpy(mem + 0x1234, progS_1234, 2);
   if (&p == &PROG_T) std::memcpy(mem + 0x0038, progT_0038, 4);
+  if (&p == &PROG_U || &p == &PROG_V || &p == &PROG_W || &p == &PROG_X) std::memcpy(mem + 0x0010, progIM0_RETI, 2);
   if (&p == &PROG_B) {           // the pieces outside the main block
     std::memcpy(mem + 0x0000, progB_0000, sizeof progB_0000);
     std::memcpy(mem + 0x0038, progB_0038, sizeof progB_0038);
@@ -1090,6 +1186,7 @@ static long expected_T(const Prog& p, const Run& r) {
     if (kind == 3) exp_T += 19;                  // IM2: 7 + 6 + 6 — [UM] p.20
     if (kind == 4) exp_T += 13;                  // IM0 with RST: 11 + 2 — [04] §5
     if (kind == 6) exp_T += 19;                  // IM0 with CALL nn: 17 + 2 — [UM] p.19, p.281
+    if (kind == 7) exp_T += appT[p.iack_byte] + 2;   // IM0 with a one-byte instruction: its M1 + 2 T — [UM] p.19
     if (op == 0xCB) {                            // prefix: two M1 cycles, T from the CB row
       int op2 = mem[a + 1];
       CK(appOk_cb[op2], "%s: CB opcode %02X not in the appendix", p.name, op2);
@@ -1203,7 +1300,7 @@ static void report_run(const Prog& p, const Run& r1, long exp_T, int memdiff, bo
                 (unsigned)S_IFF2(d), E.IM, E.IFF1, E.IFF2);
 }
 
-static const int N_PROG = 19;
+static const int N_PROG = 25;
 static void run_all(int n_cen, Run* outs) {
   N_CEN = n_cen;
   std::printf("=== run with cen 1 every %d clocks ===\n", n_cen);
@@ -1227,7 +1324,7 @@ static void run_all(int n_cen, Run* outs) {
   ss_zero();
   std::printf("  parallel savestate: %d bits (210 regfile + 64 sequencer), walking one %d/%d\n", SS_EXP, SS_EXP, SS_EXP);
 
-  const Prog* progs[N_PROG] = { &PROG_A, &PROG_B, &PROG_C, &PROG_D, &PROG_E, &PROG_G, &PROG_F, &PROG_H, &PROG_I, &PROG_J, &PROG_K, &PROG_L, &PROG_M, &PROG_N, &PROG_O, &PROG_P, &PROG_Q, &PROG_S, &PROG_T };
+  const Prog* progs[N_PROG] = { &PROG_A, &PROG_B, &PROG_C, &PROG_D, &PROG_E, &PROG_G, &PROG_F, &PROG_H, &PROG_I, &PROG_J, &PROG_K, &PROG_L, &PROG_M, &PROG_N, &PROG_O, &PROG_P, &PROG_Q, &PROG_S, &PROG_T, &PROG_U, &PROG_V, &PROG_W, &PROG_X, &PROG_Y, &PROG_Z };
   for (int pi = 0; pi < N_PROG; pi++) {
     const Prog& p = *progs[pi];
     long e0 = n_err;
@@ -1396,7 +1493,7 @@ int main(int argc, char** argv) {
   static Run o12[N_PROG], o2[N_PROG];            // static: one 64 KB memory image per program and cen setting
   run_all(12, o12);
   run_all(2,  o2);
-  static const char* pn[N_PROG] = { "A", "B", "C", "D", "E", "G", "F", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "S", "T" };
+  static const char* pn[N_PROG] = { "A", "B", "C", "D", "E", "G", "F", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "S", "T", "U", "V", "W", "X", "Y", "Z" };
   for (int pi = 0; pi < N_PROG; pi++)
     CK(o12[pi].tstates == o2[pi].tstates && !std::memcmp(o12[pi].final_chain, o2[pi].final_chain, SS_EXP) &&
        !std::memcmp(o12[pi].memimg, o2[pi].memimg, sizeof mem), "%s: cen12/cen2 differ", pn[pi]);

@@ -18,7 +18,7 @@
 # The programs are the release files in sim/z80test/, loaded as they are (tb_rmZ80_zex --tap).
 # Each one runs every tested instruction over many operand values and compares a CRC of the
 # registers and flags with values taken from a real Zilog Z80. They run in parallel; each takes
-# 0.56 to 1.14 billion T-states of simulation, which is 30 to 57 minutes each on the machine where
+# 0.56 to 1.14 billion T-states of simulation, which is 30 to 85 minutes each on the machine where
 # the results in STATUS.md were measured.
 #
 # One line per program with the number of tests passed, failed and skipped (the NEC and ST

@@ -230,11 +230,13 @@ int main(int argc, char** argv) {
      "reset IFF/IM ([04] §7)");
 
   // ---- a+b: every type x wait 0..8: waveform + COUNTED length -----------------
+  // IACK also with 7 T (IM1/IM2, RST in IM0) and 8 T (IM0 on an instruction with an M1 of 6 T: the eighth
+  // T is 0 in the counter of the sequencer, and must stay outside the IORQ window)
   struct Sc { int type, durT, base; };
-  static const Sc scs[6] = {{MT_M1, 4, 4}, {MT_RD, 3, 3}, {MT_WR, 3, 3},
-                            {MT_IORD, 4, 4}, {MT_IOWR, 4, 4}, {MT_IACK, 6, 6}};
+  static const Sc scs[8] = {{MT_M1, 4, 4}, {MT_RD, 3, 3}, {MT_WR, 3, 3},
+                            {MT_IORD, 4, 4}, {MT_IOWR, 4, 4}, {MT_IACK, 6, 6}, {MT_IACK, 7, 7}, {MT_IACK, 8, 8}};
   for (int wm = 0; wm < 3; wm++)
-  for (int s = 0; s < 6; s++)
+  for (int s = 0; s < 8; s++)
     for (int nw = 0; nw <= 8; nw++) {
       g_wmode = wm;
       do_rst(scs[s].type, scs[s].durT);

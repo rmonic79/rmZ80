@@ -107,6 +107,11 @@ Fixed routing in `rmZ80.sv`, no bits in the word:
     `{I, vector}`; then two reads at `PC` and `PC + 1` → `WZ`, and `PC` ← `WZ`.
 14. **`RLD`/`RRD`**: two ALU operations in different ticks: the new memory byte
     first, held for the write cycle, then the new A.
+15. **Mode 0 acknowledge**: the M1 of the instruction supplied by the device is an
+    acknowledge with two wait states after T2, and `IR` is loaded on the edge that
+    opens its T5. The rows of that M1 see the T-states shifted by 2 (acknowledge T5,
+    T6, T7 = T3, T4, T5); in T3 and T4 no row is active, so the opcode of the
+    interrupted instruction, still in `IR`, has no effect (`04-interrupts.md` §5).
 
 ### 2.2 What the other blocks provide
 
@@ -281,7 +286,7 @@ by the base instruction.
 | Claim | Check |
 |---|---|
 | Schedule of all 1792 positions = the opcode table (bytes, M-cycles, T-states and breakdown, alternative timing) | `decode` bench (698 rows from [UM], 908 from [SY], 180 unassigned `DD`/`FD` positions — 174 against the rule of §4.2, the 6 prefix bytes among them as prefixes — and 6 prefixes) |
-| Behaviour and T-states per instruction | SingleStepTests (1,604,000 cases, 0 with a different number of T-states); `exec` bench (19 programs, T-states against the table, final state and memory computed by hand) |
+| Behaviour and T-states per instruction | SingleStepTests (1,604,000 cases, 0 with a different number of T-states); `exec` bench (25 programs, T-states against the table, final state and memory computed by hand) |
 | Sequencer waveforms, counters, `WAIT`, interrupts, savestate of the 64 bits | `seq` bench |
 | P0 = control word of the current state, NX = coordinates of the next state | assertions in `rmZ80.sv`, checked on every clock in the benches that build the whole CPU (`exec`, `sst`), not in the z80test build (`make zexf`, compiled with `RMZ80_NOCHK`) (§9.3) |
 | The pipeline is invisible | `exec` bench: identical results with `cen` every 2 clocks and every 12 clocks, with random `WAIT`, random bus requests, and save/restore at every tick |

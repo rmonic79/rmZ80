@@ -145,7 +145,11 @@ during the last T-state is not taken at that end (if it is still low at the next
 sampling edge, it is taken at the end of the next instruction); one that goes away
 during the last T-state is still taken. In the acknowledge cycle `M1` stays
 low through the two automatic wait states (T1–T4), the data is sampled on the edge
-that opens T5, and T5–T6 are the refresh.
+that opens T5, and T5–T6 are the refresh. The acknowledge lasts as long as the M1
+of the instruction it stands for, plus 2: 6 T for an M1 of 4 T, 7 for one of 5 T
+(`RST`, and the responses in modes 1 and 2), 8 in mode 0 for one of 6 T (`INC ss`,
+`DEC ss`, `LD SP,HL` from the device); the T-states after T6 are internal, with
+`M1`, `IORQ` and `RFSH` high.
 
 ### NMI — non-maskable
 
@@ -217,7 +221,7 @@ bus-request state are part of the state and of the savestate:
 | Claim | Check |
 |---|---|
 | Length of every M-cycle and T-state | `decode` bench (the T-state breakdown of every row of Appendix A); `seq` bench (the length of every cycle type, with 0 to 8 wait states); SingleStepTests (the total number of T-states of every case, 1,604,000 cases, 0 differences); `exec` bench (the T-states of each program against the totals of the opcode table in `03-decoding.md`) |
-| Waveforms of M1, refresh, memory, I/O, interrupt acknowledge and `WAIT`, half T by half T | `seq` bench: every cycle type with 0 to 8 wait states, `WAIT` held for whole T-states, low only in the first half (counted) and low only in the second half (ignored) |
+| Waveforms of M1, refresh, memory, I/O, interrupt acknowledge and `WAIT`, half T by half T | `seq` bench: every cycle type with 0 to 8 wait states, the interrupt acknowledge with 6, 7 and 8 T, `WAIT` held for whole T-states, low only in the first half (counted) and low only in the second half (ignored) |
 | `M1` low from the start of T1 | `exec` bench, every program: on every fetch and acknowledge `M1` is already low half a T-state before `MREQ`/`RD` or `IORQ` fall, and it never falls without one of them following |
 | `INT` and `NMI` sampled on the edge that opens the last T-state | `seq` bench: `INT` low only after that edge is not taken, `INT` gone after that edge is taken, an `NMI` edge after it is taken at the end of the next instruction, an `NMI` edge on it is taken |
 | Automatic wait state in I/O (4 T), two in interrupt acknowledge (6 T) | `seq` bench; `exec` bench (interrupt programs) |

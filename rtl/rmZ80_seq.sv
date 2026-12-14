@@ -191,8 +191,8 @@ module rmZ80_seq (
   // otherwise the bus data). Interrupts and rst write constants.
   // pd = rmz80_pdec(IR) one clock late, from the IR register: no logic between the data pin and a
   // flip-flop. The clock of delay does not change the behaviour: IR is loaded on the edge that opens
-  // T3 (M1/IACK) or in the read of the fourth DDCB byte, and no row of the control word that ends in P1
-  // uses IR in that first half T-state (checked: benches with cen every 2 clocks, SingleStepTests);
+  // T3 (M1) or T5 (IACK) or in the read of the fourth DDCB byte, and no row of the control word that ends
+  // in P1 uses IR in that first half T-state (in the IACK of IM0 the M1 rows are shifted by 2 T) (checked: benches with cen every 2 clocks, SingleStepTests);
   // the direct reads of the control word at the cen edge already see pd updated (cen at least 2 clocks
   // apart). rst and ss_load write it at once.
   always_ff @(posedge clk or posedge rst) begin
@@ -226,9 +226,10 @@ module rmZ80_seq (
   wire refresh_win = (st.mtype == MT_M1   && st.t_idx >= 3'd3 && st.t_idx <= 3'd4) ||
                      (st.mtype == MT_IACK && st.t_idx >= 3'd5 && st.t_idx <= 3'd6);
 
-  // "operating" window: from (T1,B) to (t3p-1,B) included
+  // "operating" window: from (T1,B) to (t3p-1,B) included. t_idx = 0 is the eighth T of an 8-T IACK
+  // (above): it comes after the window, not before T1
   wire aft1B = (st.t_idx > 3'd1) || st.phase;
-  wire env   = (st.t_idx < t3p) && aft1B;
+  wire env   = (st.t_idx < t3p) && aft1B && (st.t_idx != 3'd0);
 
   // ---- bus outputs (combinational on the state; registered in the top module) ----
   assign addr = refresh_win ? {i_val, r_val} : addr_val;
